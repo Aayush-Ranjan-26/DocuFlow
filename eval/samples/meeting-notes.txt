@@ -1,0 +1,13 @@
+Product team meeting - 12 February 2026
+Attendees: Rahul (product), Meera (design), Sanjay (engineering), Fatima (QA)
+
+1. Mobile app release
+The release of version 2.3 moves from 1 March to 15 March because two payment bugs are still open. Sanjay will fix both bugs by 28 February.
+
+2. Onboarding redesign
+Meera showed the new onboarding screens. The team agreed to test them with 10 users before building. Meera will share the test results on 5 March.
+
+3. Testing
+Fatima asked for one more test device. Rahul approved buying a mid-range Android phone (budget Rs 20,000).
+
+Next meeting: 26 February 2026.

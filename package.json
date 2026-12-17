@@ -6,8 +6,9 @@
   "scripts": {
     "configure": "node scripts/configure.js",
     "dashboard": "node dashboard/server.js",
-    "test": "node tests/test-pipeline.js && node tests/test-extract.js && node tests/test-dashboard.js",
-    "test:e2e": "node tests/e2e-n8n.js && node tests/e2e-watch.js"
+    "test": "node tests/test-pipeline.js && node tests/test-extract.js && node tests/test-dashboard.js && node tests/test-eval.js",
+    "test:e2e": "node tests/e2e-n8n.js && node tests/e2e-watch.js",
+    "eval": "node eval/evaluate.js"
   },
   "engines": {
     "node": ">=20"

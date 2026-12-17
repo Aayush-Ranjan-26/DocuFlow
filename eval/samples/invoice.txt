@@ -1,0 +1,18 @@
+TAX INVOICE
+
+Sharma Office Supplies, 14 MG Road, Pune 411001
+Invoice number: INV-2026-0042
+Invoice date: 5 January 2026
+Due date: 20 January 2026
+
+Bill to: Acme Analytics Pvt Ltd, 3rd Floor, Baner, Pune
+
+Item                          Qty   Rate     Amount
+A4 paper (500 sheets)          10   250.00   2,500.00
+Whiteboard markers (pack)       5   160.00     800.00
+Desk organiser                  2   300.00     600.00
+Subtotal                                     4,000.00
+GST 18%                                        720.00
+Total due                                    4,720.00
+
+Please pay by bank transfer before the due date. A late fee of 2% per month applies to overdue amounts.

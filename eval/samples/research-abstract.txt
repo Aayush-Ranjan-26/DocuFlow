@@ -1,0 +1,4 @@
+Early Detection of Tomato Leaf Diseases Using a Lightweight Convolutional Neural Network
+
+Abstract
+Tomato crops lose up to 30% of yield to leaf diseases in India, and farmers often detect them too late. We propose a lightweight convolutional neural network (CNN) based on MobileNetV3 that runs on low-cost smartphones without internet access. The model was trained on 12,000 labelled leaf images covering 9 diseases and healthy leaves, collected from farms in Maharashtra and the public PlantVillage dataset. It reaches 94.1% accuracy on a held-out test set while needing only 4.2 MB of storage and 85 ms per image on a Rs 8,000 phone. Field tests with 25 farmers showed that 21 of them could use the app without training. Limitations are lower accuracy in poor lighting and on very young plants. Future work will add more crops and local-language voice guidance.

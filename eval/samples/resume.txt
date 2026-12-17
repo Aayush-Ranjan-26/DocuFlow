@@ -1,0 +1,19 @@
+PRIYA NAIR
+Pune, India | Data Analyst
+
+Summary
+Data analyst with 3 years of experience turning sales and operations data into dashboards and forecasts. Strong in Python, SQL and Power BI.
+
+Experience
+Data Analyst, Acme Analytics, Pune (July 2023 - present)
+- Built a demand forecasting model in Python that cut stock-outs by 18%.
+- Automated weekly sales reports with SQL and Power BI, saving 6 hours per week.
+
+Junior Analyst, BrightRetail, Mumbai (June 2022 - June 2023)
+- Cleaned and merged store data from 40 branches.
+
+Education
+B.Tech in Computer Engineering, Savitribai Phule Pune University, 2022 (CGPA 8.6)
+
+Skills
+Python (pandas, scikit-learn), SQL, Power BI, Excel, statistics

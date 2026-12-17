@@ -1,0 +1,62 @@
+[
+  {
+    "file": "invoice.txt",
+    "category": "Invoice",
+    "facts": ["INV-2026-0042", "4,720", "20 January 2026|2026-01-20"],
+    "summary": [
+      "Sharma Office Supplies billed Acme Analytics for paper, markers and desk organisers.",
+      "The total due is 4,720 including 18% GST.",
+      "Payment is due by 20 January 2026, with a 2% monthly late fee."
+    ]
+  },
+  {
+    "file": "lease.txt",
+    "category": "Contract",
+    "facts": ["50,000", "24 months|2 years|two years", "1,50,000|150,000"],
+    "summary": [
+      "Acme Analytics leases an office in Sky Tower, Baner from Anil Kulkarni for 24 months from 1 January 2026.",
+      "Monthly rent is Rs 50,000, due by the 5th, with a Rs 1,50,000 refundable deposit.",
+      "Either side can end the lease with three months' notice and rent rises 5% after a year."
+    ]
+  },
+  {
+    "file": "resume.txt",
+    "category": "Resume",
+    "facts": ["Priya Nair", "Python", "3 years|three years"],
+    "summary": [
+      "Priya Nair is a Pune-based data analyst with 3 years of experience.",
+      "At Acme Analytics she built a Python demand forecasting model that cut stock-outs by 18%.",
+      "She knows Python, SQL and Power BI and has a B.Tech in Computer Engineering from 2022."
+    ]
+  },
+  {
+    "file": "meeting-notes.txt",
+    "category": "Notes",
+    "facts": ["15 March|2026-03-15", "2.3", "28 February|2026-02-28"],
+    "summary": [
+      "The version 2.3 mobile release moves to 15 March because two payment bugs are open.",
+      "Sanjay will fix the bugs by 28 February and Meera will test the new onboarding with 10 users.",
+      "Rahul approved a Rs 20,000 Android test phone for QA."
+    ]
+  },
+  {
+    "file": "research-abstract.txt",
+    "category": "Research Paper",
+    "facts": ["94.1%", "12,000", "MobileNetV3|MobileNet"],
+    "summary": [
+      "The paper proposes a lightweight MobileNetV3-based CNN to detect tomato leaf diseases on cheap phones offline.",
+      "Trained on 12,000 images of 9 diseases, it reaches 94.1% accuracy and runs in 85 ms per image.",
+      "Field tests with 25 farmers were positive, but accuracy drops in poor light and on young plants."
+    ]
+  },
+  {
+    "file": "email.txt",
+    "category": "Email",
+    "facts": ["15 March|2026-03-15", "2.3", "Android 10"],
+    "summary": [
+      "Release 2.3 of the mobile app is delayed to Friday 15 March.",
+      "The payment bugs are fixed, but a crash on Android 10 and older phones must be fixed first.",
+      "Fatima must re-test payments by Wednesday and Meera must deliver app store screenshots by Thursday."
+    ]
+  }
+]

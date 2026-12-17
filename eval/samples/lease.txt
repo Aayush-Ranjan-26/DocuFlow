@@ -1,0 +1,10 @@
+OFFICE LEASE AGREEMENT
+
+This agreement is made on 10 December 2025 between Mr. Anil Kulkarni ("Landlord") and Acme Analytics Pvt Ltd ("Tenant") for the office premises at Unit 402, Sky Tower, Baner, Pune.
+
+1. Term. The lease runs for 24 months, starting on 1 January 2026 and ending on 31 December 2027.
+2. Rent. The monthly rent is Rs 50,000, payable in advance on or before the 5th of each month.
+3. Deposit. The Tenant pays a refundable security deposit of Rs 1,50,000, returned within 30 days after the lease ends, less any damages.
+4. Notice. Either party may end this agreement by giving three months' written notice.
+5. Maintenance. The Tenant pays electricity and internet. The Landlord pays property tax and major repairs.
+6. Rent increase. Rent increases by 5% after the first 12 months.

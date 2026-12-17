@@ -1,5 +1,5 @@
 // Runs a Code node from the workflow JSON outside n8n, with the same $json / $input / $node / $('Name') helpers.
-// Used by the tests, so they always run the workflow's real code.
+// Used by the tests and by eval/evaluate.js, so both always use the workflow's real code.
 const fs = require('node:fs');
 const path = require('node:path');
 const { configureWorkflow } = require('../scripts/configure');

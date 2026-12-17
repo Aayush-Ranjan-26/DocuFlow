@@ -46,6 +46,7 @@
 
 **Measuring it**
 * 📊 **Metrics**: Every log row records processing time, text length, number of parts, prompt and output tokens, and the model. The dashboard shows a 14-day activity chart with the failure rate, average time and tokens per document.
+* 🎯 **Evaluation & model comparison**: `npm run eval -- --models llama3.1:8b,qwen2.5:7b` scores each model on 6 sample documents (valid JSON, correct category, key facts found, ROUGE-1/ROUGE-L, speed) and writes a Markdown report.
 
 ---
 
@@ -128,7 +129,12 @@ DocuFlow\
 ├── workflows\
 │   ├── docuflow.json                  ← the main n8n workflow
 │   └── docuflow-error-handler.json    ← error workflow: logs crashes
-├── package.json            ← npm scripts: test, test:e2e, configure, dashboard (no dependencies)
+├── package.json            ← npm scripts: test, test:e2e, eval, configure, dashboard (no dependencies)
+├── eval\
+│   ├── evaluate.js         ← quality/speed scores and model comparison
+│   ├── samples\            ← 6 made-up documents (invoice, lease, resume, …)
+│   ├── references.json     ← expected category, facts and summary for each
+│   └── results\            ← generated reports
 ├── scripts\
 │   ├── docuflow.js         ← file moves, duplicate check, text extraction, OCR, notifications (any OS)
 │   ├── configure.js        ← fills your folders into the workflows (npm run configure)
@@ -289,6 +295,7 @@ Dashboard settings are environment variables: `DOCUFLOW_DIR`, `OLLAMA_URL`, `DOC
 2. **Ask a question** in the dashboard. The answer cites the passages it used, with links to the original files.
 3. **Failed file?** Open it in the dashboard and click **Retry this file**. It moves back to the inbox and is processed again.
 4. **Files that were already in the inbox** (e.g. added while n8n was off): click **Execute workflow** on **Process Existing Files**. The workflow must be **Active** for this; n8n 2.x refuses otherwise.
+5. **Pick the best model for your PC:** pull a few models, then run `npm run eval -- --models llama3.1:8b,qwen2.5:7b,gemma2:9b`. The report in `eval\results\` compares quality and speed. Put the winner in `MODEL`.
 
 ---
 
@@ -303,6 +310,7 @@ Run `npm test` for the fast tests (about a minute) and `npm run test:e2e` for th
 | `node tests/test-pipeline.js` | Every Code node and the commands it builds (Windows and macOS/Linux-style paths, `npm run configure`): duplicates, no-overwrite renaming, categories, key facts, long documents, failure path, CSV log, search index, masking, notifications, and that every node reference exists. |
 | `node tests/test-extract.js` | Text extraction for all 10 formats, including OCR of an image and a scanned PDF. |
 | `node tests/test-dashboard.js` | Dashboard listing, crash list, question answering, retry, and security rules (no files outside the data folder, no other websites). |
+| `node tests/test-eval.js` | ROUGE and fact-matching formulas, and a full evaluation run (including a model that isn't installed). |
 | `node tests/e2e-n8n.js` | Imports the workflow into a throwaway n8n profile and runs 13 test files through it (every format, a scan, a duplicate, a broken file and an unsupported one). Needs n8n installed and port 11434 free (stop Ollama first). |
 | `node tests/e2e-watch.js` | Starts n8n for real (ports 5690/5691) and drops files into the inbox: checks the folder watcher, that a failed Ollama call is retried, that metrics are logged, and that a crash reaches the error workflow. Same requirements. |
 
@@ -334,7 +342,7 @@ Run `npm test` for the fast tests (about a minute) and `npm run test:e2e` for th
 | Choice | Why | What it costs |
 | :--- | :--- | :--- |
 | **n8n** to run the pipeline | Visual flow that is easy to demo, with retries, error workflows and triggers built in. | Logic is split between nodes and Code nodes. `tests/node-runner.js` runs the Code nodes outside n8n so they can still be unit-tested. |
-| **Local 8B model (Ollama)** | Documents never leave the machine, and it costs nothing. | Slower, and weaker than large hosted models. |
+| **Local 8B model (Ollama)** | Documents never leave the machine, and it costs nothing. | Slower, and weaker than large hosted models. `npm run eval` measures that and compares models. |
 | **CSV log + one JSON file per document**, no database | Opens in Excel, nothing to install, easy to back up and inspect. | Only one writer at a time (the concurrency limit is 1), and every question scans all files. |
 | **Exact cosine search over all passages** | Simple, exact, and no extra service to run. | Slows down beyond a few thousand documents; a vector store (sqlite-vec, Qdrant) would be the next step. |
 | **Split, summarize, merge** for long documents | Works within an 8k-token context on modest hardware. | Each part is summarized without seeing the others, and it takes more model calls. |
@@ -352,6 +360,7 @@ Run `npm test` for the fast tests (about a minute) and `npm run test:e2e` for th
 * If `processing-log.csv` is open in Excel, Excel locks it and new log rows can't be written. Close it while processing.
 * The dashboard re-reads all index files on every question: fine for thousands of documents, slow for far more.
 * Metrics columns are empty for rows logged before this version (an old log's header is upgraded automatically).
+* The evaluation set is small (6 documents) and ROUGE only measures word overlap: use it to compare models, not as an absolute quality score.
 * The Docker setup has not been tested on every platform; on Apple Silicon Ollama in Docker runs on the CPU only (install Ollama natively for speed and set `OLLAMA_URL`).
 * The OCR test images are drawn with Windows' System.Drawing, so `npm test` skips the OCR checks on macOS / Linux.
 

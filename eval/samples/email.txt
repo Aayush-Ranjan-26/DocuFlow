@@ -1,0 +1,17 @@
+From: Sanjay Patil <sanjay@acme-analytics.example>
+To: Product Team
+Subject: Release 2.3 delayed - new date and what we need from you
+Date: 20 February 2026
+
+Hi all,
+
+Quick update on the mobile app. Release 2.3 is now planned for Friday, 15 March. Both payment bugs are fixed, but QA found a crash on older Android phones (Android 10 and below) that we need to fix first.
+
+What I need:
+- Fatima: please re-test the payment flow on the new build by Wednesday.
+- Meera: final app store screenshots by Thursday.
+
+If anything blocks you, reply to this email or call me on extension 214.
+
+Thanks,
+Sanjay
