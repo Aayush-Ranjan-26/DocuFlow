@@ -1,0 +1,1368 @@
+{
+  "name": "DocuFlow - Document Summarizer",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "original_filename": "={{ $json.original_filename }}",
+            "renamed_filename": "={{ $json.final_filename }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "tags": "={{ $json.tags }}",
+            "summary_file": "={{ $json.summary_file }}",
+            "status": "={{ $json.status }}",
+            "error_message": "={{ $json.error_message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "original_filename",
+              "displayName": "original_filename",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "renamed_filename",
+              "displayName": "renamed_filename",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tags",
+              "displayName": "tags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary_file",
+              "displayName": "summary_file",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        4944,
+        -400
+      ],
+      "id": "bc462cf4-87e5-48dc-9df2-5655473173b5",
+      "name": "Log to Google Sheets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_OAUTH2_CREDENTIAL_ID",
+          "name": "YOUR_GOOGLE_SHEETS_CREDENTIAL_NAME"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $node['Handle Failure'].json;\nconst moveResult = $json.error ? 'error' : String($json.stdout || '').trim();\nlet finalFilename = data.failedFilename;\nlet errorMessage = data.errorMessage;\nif (moveResult !== 'moved') {\n  finalFilename = '';\n  errorMessage += moveResult === 'missing'\n    ? ' | The file was no longer in the inbox (if the error happened after the move, it is in the processed folder).'\n    : ' | Could not move the file to the failed folder, it is still in the inbox: ' + ($json.error?.message ?? $json.stderr ?? '');\n}\n\nconst row = {\n  timestamp: data.timestamp,\n  status: 'failed',\n  original_filename: data.originalFilename,\n  final_filename: finalFilename,\n  tags: '',\n  summary_file: '',\n  summary_source: '',\n  sha256: '',\n  error_message: errorMessage,\n  duration_seconds: ((Date.now() - Date.parse(data.startedAt)) / 1000).toFixed(1),\n  text_chars: '',\n  parts: '',\n  prompt_tokens: '',\n  output_tokens: '',\n  model: data.model\n};\n// Same column order as the log header in \"Prepare Input\".\nconst csv = (value) => '\"' + String(value ?? '').replace(/\"/g, '\"\"') + '\"';\nreturn [{ json: { ...row, logLine: Object.values(row).map(csv).join(',') + '\\r\\n' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4496,
+        400
+      ],
+      "id": "5cedaa44-075b-4c06-870d-82ba9c45f7f6",
+      "name": "Prepare Failure Log"
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.moveToFailedCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4048,
+        400
+      ],
+      "id": "2cfdfae8-59ba-49e8-a645-d9ce7ba5c814",
+      "name": "Move Source to Failed",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $node['Prepare Input'].json;\nconst rawError = $json.error ?? $json;\nlet errorMessage = rawError?.message ?? rawError?.description ?? rawError;\nif (typeof errorMessage !== 'string') {\n  try { errorMessage = JSON.stringify(errorMessage); } catch (_) { errorMessage = 'Unknown processing error'; }\n}\nerrorMessage = String(errorMessage || 'Unknown processing error').slice(0, 1000);\n\nconst failedFilename = Date.now() + '_' + meta.originalFilename;\n// Runs scripts/docuflow.js; arguments go as base64 JSON so any file name passes safely through cmd.exe and sh.\nconst command = (name, args) => 'node \"' + meta.scriptPath + '\" ' + name + ' ' + Buffer.from(JSON.stringify(args)).toString('base64');\nconst moveToFailedCommand = command('move-failed', { src: meta.sourcePath, failedDir: meta.failedDir, failedFilename });\n\nreturn [{\n  json: {\n    ...meta,\n    timestamp: new Date().toISOString(),\n    errorMessage,\n    failedFilename,\n    moveToFailedCommand\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3824,
+        400
+      ],
+      "id": "0ca076ce-bb85-495f-a110-7187844ba98f",
+      "name": "Handle Failure"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $node['Add Summary Path'].json;\nconst row = {\n  timestamp: data.timestamp,\n  status: 'success',\n  original_filename: data.originalFilename,\n  final_filename: data.finalFilename,\n  tags: data.tags.join(', '),\n  summary_file: data.summaryFile,\n  summary_source: data.summarySource,\n  sha256: data.sha256,\n  error_message: '',\n  duration_seconds: ((Date.now() - Date.parse(data.startedAt)) / 1000).toFixed(1),\n  text_chars: data.text.length,\n  parts: data.parts,\n  prompt_tokens: data.promptTokens,\n  output_tokens: data.outputTokens,\n  model: data.model\n};\n// Same column order as the log header in \"Prepare Input\".\nconst csv = (value) => '\"' + String(value ?? '').replace(/\"/g, '\"\"') + '\"';\nreturn [{ json: { ...row, logLine: Object.values(row).map(csv).join(',') + '\\r\\n' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4496,
+        -192
+      ],
+      "id": "751b66b9-ab7d-4582-bf95-0dd8ffe44c15",
+      "name": "Prepare Success Log"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $node[\"Add Summary Path\"].json.summaryFile }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        3152,
+        -192
+      ],
+      "id": "eb1f9a42-6ab7-4e47-ad0e-77792b61e219",
+      "name": "Write Summary to Disk",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "summaryMarkdown",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        2928,
+        -192
+      ],
+      "id": "14ded0e9-543c-4a78-bcf0-0a144bee2b1e",
+      "name": "Create Markdown File",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $node['Normalize Extracted Text'].json;\nlet raw = $json.response ?? $json.data?.response ?? $json.body?.response ?? $json.data ?? $json.body ?? $json;\n\nif (typeof raw === 'string') {\n  raw = raw.trim().replace(/^\\`\\`\\`(?:json)?\\s*/i, '').replace(/\\s*\\`\\`\\`$/, '');\n  try { raw = JSON.parse(raw); } catch (_) { raw = { summary: raw, tags: [] }; }\n}\n\nif (raw && typeof raw.response === 'string' && raw.summary === undefined) {\n  const nested = raw.response.trim().replace(/^\\`\\`\\`(?:json)?\\s*/i, '').replace(/\\s*\\`\\`\\`$/, '');\n  try { raw = JSON.parse(nested); } catch (_) { raw = { summary: nested, tags: [] }; }\n}\n\nconst clean = (value) => String(value ?? '')\n  .replace(/^\\s*(?:[-*•]|\\d+[.)])\\s*/, '')\n  .replace(/^#+\\s*/, '')\n  .trim();\n\nlet points = raw?.summary ?? raw?.bullet_points ?? raw?.bullets ?? [];\nif (!Array.isArray(points)) {\n  points = String(points)\n    .split(/\\n+/)\n    .map(clean)\n    .filter((line) => line && !/^tags?\\s*:/i.test(line));\n}\npoints = points.map(clean).filter(Boolean).slice(0, meta.bulletCount || 3);\nconst aiPointCount = points.length;\n\nconst sourceSentences = meta.text\n  .replace(/\\s+/g, ' ')\n  .split(/(?<=[.!?])\\s+/)\n  .map(clean)\n  .filter(Boolean);\nwhile (points.length < 3) {\n  points.push(sourceSentences[points.length] || sourceSentences[0] || 'No additional summary point was available.');\n}\n\nlet tags = raw?.tags ?? raw?.keywords ?? [];\nif (!Array.isArray(tags)) tags = String(tags).split(/[,\\n|/]+/);\ntags = tags.map(clean).map((tag) => tag.replace(/^#/, '')).filter(Boolean).slice(0, 3);\nconst aiTagCount = tags.length;\n\nif (tags.length < 3) {\n  const stop = new Set(['this','that','with','from','have','were','will','would','could','about','there','their','which','when','where','document','summary','text','into','also','than','then','they','them','these','those','your','been','being','does','each']);\n  const counts = {};\n  for (const word of meta.text.toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []) {\n    if (!stop.has(word)) counts[word] = (counts[word] || 0) + 1;\n  }\n  for (const [word] of Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {\n    if (!tags.some((tag) => tag.toLowerCase() === word)) tags.push(word);\n    if (tags.length === 3) break;\n  }\n}\nwhile (tags.length < 3) tags.push(['document', 'summary', 'local-ai'][tags.length]);\n\nconst safeTags = tags.map((tag, index) => {\n  const safe = tag.toLowerCase()\n    .normalize('NFKD')\n    .replace(/[^a-z0-9]+/g, '-')\n    .replace(/^-+|-+$/g, '')\n    .slice(0, 24);\n  return safe || ['document', 'summary', 'local-ai'][index];\n});\n\nconst oneLine = (value, max) => String(value ?? '').replace(/\\s+/g, ' ').trim().slice(0, max);\nconst title = oneLine(raw?.title, 120) || meta.baseName;\nconst tldr = oneLine(raw?.tldr ?? raw?.tl_dr, 400);\nconst language = oneLine(raw?.language, 40);\n// Only accept a category from the configured list, so folder names stay predictable.\nconst category = meta.categories.find((c) => c.toLowerCase() === oneLine(raw?.category, 60).toLowerCase()) || 'Other';\nlet keyFacts = raw?.key_facts ?? raw?.keyFacts ?? [];\nif (!Array.isArray(keyFacts)) keyFacts = [keyFacts];\nkeyFacts = keyFacts\n  .map((f) => (f && typeof f === 'object') ? Object.entries(f).map(([k, v]) => k + ': ' + v).join(', ') : f)\n  .map((f) => oneLine(f, 200))\n  .filter(Boolean)\n  .slice(0, 5);\n\n// Usage numbers for the metrics: tokens from every Ollama call made for this document.\nconst partResponses = $('Merge Part Notes').isExecuted ? $('Summarize Each Part').all().map((item) => item.json) : [];\nconst usage = [$json, ...partResponses];\nconst promptTokens = usage.reduce((sum, r) => sum + (Number(r.prompt_eval_count) || 0), 0);\nconst outputTokens = usage.reduce((sum, r) => sum + (Number(r.eval_count) || 0), 0);\nconst parts = partResponses.length || 1;\n\n// Tells you whether the summary really came from the model or from the fallbacks above.\nconst summarySource = aiPointCount >= 3 && aiTagCount === 3 ? 'ai'\n  : aiPointCount === 0 ? 'fallback'\n  : 'partial-ai';\n\nconst now = new Date();\nconst date = new Intl.DateTimeFormat('en-CA', {\n  timeZone: meta.timezone, year: 'numeric', month: '2-digit', day: '2-digit'\n}).format(now);\nconst timestamp = now.toISOString();\nconst fileStem = date + '_' + safeTags.join('_') + '_' + meta.baseName;\n\nconst notes = [];\nif (summarySource !== 'ai') notes.push('> Note: the model did not return a full answer, so some points/tags were filled in from the document text (' + summarySource + ').');\nif (parts > 1) notes.push('> Long document: summarized in ' + parts + ' parts, then combined.');\nif (meta.truncated) notes.push('> Only the first ' + meta.text.length + ' characters were summarized.');\n\nconst summaryMarkdown = [\n  '# ' + title,\n  '',\n  ...(tldr ? ['> **TL;DR:** ' + tldr, ''] : []),\n  '- **Original file:** ' + meta.originalFilename,\n  '- **Category:** ' + category,\n  ...(language ? ['- **Language:** ' + language] : []),\n  '- **Processed:** ' + timestamp,\n  '- **Model:** ' + meta.model,\n  '- **Summary source:** ' + summarySource,\n  '',\n  ...(notes.length ? [...notes, ''] : []),\n  '## Summary',\n  ...points.map((point) => '- ' + point),\n  '',\n  ...(keyFacts.length ? ['## Key facts', ...keyFacts.map((f) => '- ' + f), ''] : []),\n  '## Tags',\n  ...tags.map((tag) => '- ' + tag),\n  ''\n].join('\\n');\n\n// Moves the file to processed/<category>/ and picks the summary file name, adding _1, _2... if either name is already taken (never overwrites).\n// Runs scripts/docuflow.js; arguments go as base64 JSON so any file name passes safely through cmd.exe and sh.\nconst command = (name, args) => 'node \"' + meta.scriptPath + '\" ' + name + ' ' + Buffer.from(JSON.stringify(args)).toString('base64');\nconst moveCommand = command('move-processed', { src: meta.sourcePath, processedDir: meta.processedDir + meta.sep + category, summaryDir: meta.summaryDir, stem: fileStem, ext: meta.extension });\n\nreturn [{\n  json: {\n    ...meta,\n    summaryPoints: points,\n    tags,\n    summarySource,\n    promptTokens,\n    outputTokens,\n    parts,\n    title,\n    tldr,\n    category,\n    keyFacts,\n    language,\n    timestamp,\n    summaryMarkdown,\n    moveCommand\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2256,
+        -192
+      ],
+      "id": "fbe972c6-bffc-4eef-83cc-02d9936a9e1d",
+      "name": "Parse Ollama Response",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare Input').first().json.ollamaUrl }}/api/generate",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ model: $json.model, stream: false, format: 'json', options: { temperature: 0.1, num_ctx: 8192, num_predict: 900 }, prompt: $json.summaryPrompt + $json.text }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2032,
+        -320
+      ],
+      "id": "085999ba-aa65-4066-8d99-fa4fd5149190",
+      "name": "Summarize with Ollama",
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $node['Skip Duplicates'].json;\nlet text = String($json.text ?? $json.stdout ?? '')\n  .replace(/\\u0000/g, '')\n  .replace(/\\r\\n/g, '\\n')\n  .trim();\n\nif (!text) throw new Error('No text could be extracted from the document (not even with OCR).');\n\nconst limit = meta.chunkChars * meta.maxChunks;\nconst truncated = text.length > limit;\nif (truncated) text = text.slice(0, limit);\n\n// Longer documents get more summary points.\nconst bulletCount = text.length < 5000 ? 3 : text.length < 40000 ? 5 : 7;\n\nconst summaryPrompt = [\n  'Return only valid JSON with exactly this shape:',\n  '{\"title\":\"short title\",\"tldr\":\"one sentence\",\"summary\":[\"point 1\",\"point 2\"],\"tags\":[\"tag 1\",\"tag 2\",\"tag 3\"],\"category\":\"...\",\"key_facts\":[\"Label: value\"],\"language\":\"...\"}',\n  'Rules:',\n  '- summary: ' + bulletCount + ' concise bullet points.',\n  '- tags: 3 short topic tags.',\n  '- category: exactly one of: ' + meta.categories.join(', ') + '.',\n  '- key_facts: up to 5 important facts such as dates, deadlines, amounts, names or IDs, each as \"Label: value\". Use [] if there are none.',\n  '- language: the language the document is written in.',\n  '- Write title, tldr and summary in ' + meta.summaryLanguage + '.',\n  'Document text:',\n  ''\n].join('\\n');\n\nreturn [{ json: { ...meta, text, truncated, bulletCount, summaryPrompt } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        -192
+      ],
+      "id": "dc15e469-babf-4b2a-a9a5-6519fb0d809d",
+      "name": "Normalize Extracted Text",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        464,
+        -400
+      ],
+      "id": "1baadde0-6e21-426d-b8b8-33c70b7269b0",
+      "name": "Extract PDF Text",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $json.sourcePath }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        -400
+      ],
+      "id": "2bad23f6-154f-482f-a4b5-ee5dbdde6276",
+      "name": "Read PDF from Disk",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((item) => item.json.extension === '.pdf');"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        -400
+      ],
+      "id": "63c06b98-aa75-448c-8ba2-bcbb491e3b0e",
+      "name": "PDF Files Only"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Settings: edit these, or let `npm run configure` fill them in (it also sets \"Watch Inbox\" and \"List Inbox Files\") =====\nconst BASE_DIR = 'C:\\\\Users\\\\YOUR_WINDOWS_USERNAME\\\\.n8n-files';\nconst PROJECT_DIR = 'D:\\\\projects\\\\DocuFlow-main';   // folder of this project (with scripts/ in it)\nconst OLLAMA_URL = 'http://127.0.0.1:11434';\nconst MODEL = 'llama3.1:8b';\nconst EMBED_MODEL = 'nomic-embed-text';  // for \"Ask your documents\" search; run: ollama pull nomic-embed-text\nconst SUMMARY_LANGUAGE = 'English';      // or 'the same language as the document'\nconst CATEGORIES = ['Invoice', 'Receipt', 'Contract', 'Resume', 'Report', 'Research Paper', 'Letter', 'Email', 'Presentation', 'Spreadsheet', 'Notes', 'Other'];\nconst MASK_PERSONAL_DATA = true;         // hide emails, phone and ID numbers before anything is sent to Google Sheets\nconst DESKTOP_NOTIFICATIONS = true;      // desktop pop-up when a document is done or failed (Windows, macOS, Linux)\nconst TIMEZONE = 'Asia/Kolkata';   // used for the date prefix in renamed files\nconst CHUNK_CHARS = 12000;         // ~3k tokens per Ollama call; fits num_ctx 8192\nconst MAX_CHUNKS = 20;             // shortcut: text beyond 240k characters is not summarized; raise for very long books\n// =================================================================================================\n\n// Windows paths use \\, macOS / Linux / Docker paths use /.\nconst SEP = BASE_DIR.includes('\\\\') ? '\\\\' : '/';\nconst join = (...parts) => parts.join(SEP);\nconst path = String($json.path || '');\nif (!path) return [];\n\nconst originalFilename = path.split(/[\\\\/]/).pop();\nconst extensionMatch = originalFilename.match(/(\\.[^.]+)$/);\nconst extension = extensionMatch ? extensionMatch[1].toLowerCase() : '';\nconst SUPPORTED = ['.pdf', '.docx', '.pptx', '.xlsx', '.txt', '.md', '.csv', '.html', '.htm', '.eml', '.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff'];\nif (!SUPPORTED.includes(extension)) return [];\n// Office creates \"~$name.docx\" lock files while a document is open: never process them.\nif (originalFilename.startsWith('~$')) return [];\n\nconst baseName = originalFilename.slice(0, -extension.length);\nconst dirs = {\n  inboxDir: join(BASE_DIR, 'inbox'),\n  processedDir: join(BASE_DIR, 'processed'),\n  summaryDir: join(BASE_DIR, 'summary'),\n  failedDir: join(BASE_DIR, 'failed'),\n  duplicatesDir: join(BASE_DIR, 'duplicates'),\n  logsDir: join(BASE_DIR, 'logs'),\n  indexDir: join(BASE_DIR, 'index')\n};\nconst logFile = join(dirs.logsDir, 'processing-log.csv');\nconst LOG_HEADER = 'timestamp,status,original_filename,final_filename,tags,summary_file,summary_source,sha256,error_message,duration_seconds,text_chars,parts,prompt_tokens,output_tokens,model';\nconst meta = { scriptPath: join(PROJECT_DIR, 'scripts', 'docuflow.js') };\n// Runs scripts/docuflow.js; arguments go as base64 JSON so any file name passes safely through cmd.exe and sh.\nconst command = (name, args) => 'node \"' + meta.scriptPath + '\" ' + name + ' ' + Buffer.from(JSON.stringify(args)).toString('base64');\n\n// Creates the folders and log on first run, hashes the file, and moves it to duplicates/ if the same content was already processed.\nconst checkDuplicateCommand = command('check-duplicate', { src: path, dirs, logFile, header: LOG_HEADER });\n// Text of Office files, emails, web pages, text files; OCR for images and scanned PDFs.\nconst extractCommand = command('extract', { path });\nconst ocrCommand = command('extract', { path, ocr: true });\n\nreturn [{\n  json: {\n    startedAt: new Date().toISOString(),\n    sourcePath: path,\n    originalFilename,\n    baseName,\n    extension,\n    ...dirs,\n    logFile,\n    projectDir: PROJECT_DIR,\n    scriptPath: meta.scriptPath,\n    sep: SEP,\n    ollamaUrl: OLLAMA_URL.replace(/\\/$/, ''),\n    model: MODEL,\n    embedModel: EMBED_MODEL,\n    summaryLanguage: SUMMARY_LANGUAGE,\n    categories: CATEGORIES,\n    maskPersonalData: MASK_PERSONAL_DATA,\n    desktopNotifications: DESKTOP_NOTIFICATIONS,\n    timezone: TIMEZONE,\n    chunkChars: CHUNK_CHARS,\n    maxChunks: MAX_CHUNKS,\n    checkDuplicateCommand,\n    extractCommand,\n    ocrCommand\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -656,
+        -192
+      ],
+      "id": "4196eb36-e2a4-4306-bc48-7429b472d6c1",
+      "name": "Prepare Input"
+    },
+    {
+      "parameters": {
+        "amount": 5,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -880,
+        -192
+      ],
+      "id": "0b21a25c-0b37-4a27-8f9d-cb1b4f611936",
+      "name": "Wait for File Copy",
+      "webhookId": "7346931e-01a8-4e6d-86e9-cb2357d8d04a"
+    },
+    {
+      "parameters": {
+        "triggerOn": "folder",
+        "path": "C:\\Users\\YOUR_WINDOWS_USERNAME\\.n8n-files\\inbox",
+        "events": [
+          "add"
+        ],
+        "options": {
+          "usePolling": false
+        }
+      },
+      "type": "n8n-nodes-base.localFileTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1104,
+        -192
+      ],
+      "id": "1eb58a17-7b87-43b6-a676-fab4c778d6a0",
+      "name": "Watch Inbox"
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.moveCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        -192
+      ],
+      "id": "70e33af2-fe35-41e1-b74d-23de9683461b",
+      "name": "Move to Processed",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.checkDuplicateCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        -432,
+        -192
+      ],
+      "id": "94d09e99-6609-4afd-8ff3-eb703f0ff737",
+      "name": "Check for Duplicate",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $node['Prepare Input'].json;\nlet result;\ntry {\n  result = JSON.parse(String($json.stdout || '').trim());\n} catch (_) {\n  throw new Error('Duplicate check returned unexpected output: ' + String($json.stdout || $json.stderr || '').slice(0, 300));\n}\n// \"duplicate\": already moved to duplicates\\ by the check. \"missing\": another run already handled this file.\nif (result.status !== 'new') return [];\nreturn [{ json: { ...meta, sha256: result.sha256 } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        -192
+      ],
+      "id": "6049a9a4-c7d0-4f26-be64-fc144f880563",
+      "name": "Skip Duplicates",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((item) => item.json.text.length <= item.json.chunkChars);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -320
+      ],
+      "id": "9cd040fd-291d-48b1-8a00-169b225474d6",
+      "name": "Short Document Only"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $json;\nif (meta.text.length <= meta.chunkChars) return [];\n\n// Cut at a paragraph or sentence end near the chunk size, so no chunk starts mid-sentence.\nconst chunks = [];\nlet rest = meta.text;\nwhile (rest.length > meta.chunkChars) {\n  const part = rest.slice(0, meta.chunkChars);\n  let cut = Math.max(part.lastIndexOf('\\n\\n'), part.lastIndexOf('. '));\n  if (cut < meta.chunkChars / 2) cut = meta.chunkChars - 1;\n  chunks.push(rest.slice(0, cut + 1).trim());\n  rest = rest.slice(cut + 1);\n}\nif (rest.trim()) chunks.push(rest.trim());\n\nreturn chunks.map((text, i) => ({\n  json: { model: meta.model, chunkIndex: i + 1, chunkCount: chunks.length, text }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -96
+      ],
+      "id": "adf91620-1e04-4dc1-b843-45acae4c1e5f",
+      "name": "Split Long Document"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare Input').first().json.ollamaUrl }}/api/generate",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ model: $json.model, stream: false, format: 'json', options: { temperature: 0.1, num_ctx: 8192, num_predict: 300 }, prompt: 'This is part ' + $json.chunkIndex + ' of ' + $json.chunkCount + ' of a longer document. Return only valid JSON with this shape: {\"summary\":[\"point 1\",\"point 2\",\"point 3\"]}. Summarize this part in 3 concise bullet points. Text: ' + $json.text }) }}",
+        "options": {
+          "timeout": 120000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 0
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1584,
+        -96
+      ],
+      "id": "90ffa576-e172-4922-931a-a560e60ca18a",
+      "name": "Summarize Each Part",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $node['Normalize Extracted Text'].json;\nconst items = $input.all();\nconst notes = [];\n\nfor (const item of items) {\n  if (item.json.error) {\n    const e = item.json.error;\n    throw new Error('Ollama failed on a chunk: ' + (e.message ?? e.description ?? JSON.stringify(e)));\n  }\n  let result = String(item.json.response ?? '').trim();\n  try { result = JSON.parse(result); } catch (_) { result = { summary: result.split(/\\n+/) }; }\n  const points = Array.isArray(result.summary) ? result.summary : [result.summary];\n  notes.push(...points.map((p) => String(p ?? '').trim()).filter(Boolean));\n}\nif (!notes.length) throw new Error('Ollama returned no notes for any part of the document.');\n\n// The final Ollama call summarizes these notes instead of the full text.\nreturn [{ json: { ...meta, text: notes.map((n) => '- ' + n).join('\\n'), chunkCount: items.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        -96
+      ],
+      "id": "35870d3d-305a-416b-9759-74fb71b74fee",
+      "name": "Merge Part Notes",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const saved = JSON.parse(String($json.stdout || '').trim());\nreturn [{ json: { ...$node['Parse Ollama Response'].json, finalFilename: saved.finalFilename, processedPath: saved.processedPath, summaryFile: saved.summaryFile } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2704,
+        -192
+      ],
+      "id": "b723964c-398c-4d2a-8c69-d1c86fa4cdac",
+      "name": "Add Summary Path",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "logLine",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        4720,
+        -192
+      ],
+      "id": "88b85bc6-f9ef-4e48-a886-9c9aae948c2d",
+      "name": "Convert Log Line",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $node[\"Prepare Input\"].json.logFile }}",
+        "options": {
+          "append": true
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        4944,
+        -192
+      ],
+      "id": "55a5fe3c-965d-4693-b41a-bb703a77742e",
+      "name": "Append to Local Log",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1328,
+        400
+      ],
+      "id": "6fbbca2a-6c5f-47cd-baf0-9b38aed6bc98",
+      "name": "Process Existing Files"
+    },
+    {
+      "parameters": {
+        "command": "node \"D:\\projects\\DocuFlow-main\\scripts\\docuflow.js\" list-inbox \"C:\\Users\\YOUR_WINDOWS_USERNAME\\.n8n-files\\inbox\""
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        -1104,
+        400
+      ],
+      "id": "33020454-c348-44b8-916d-4830e1460aea",
+      "name": "List Inbox Files"
+    },
+    {
+      "parameters": {
+        "jsCode": "return String($json.stdout || '')\n  .split(/\\r?\\n/)\n  .map((line) => line.trim())\n  .filter(Boolean)\n  .map((path) => ({ json: { path } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        400
+      ],
+      "id": "2212b0b0-b560-4cf2-ba52-df066f9ff635",
+      "name": "One Item per File"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $workflow.id }}",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -656,
+        400
+      ],
+      "id": "d3720748-b725-40a0-941b-4e28beb9daa1",
+      "name": "Run Pipeline for Each File",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -880,
+        -400
+      ],
+      "id": "e0ec4f4c-f44f-4f30-ab3f-cddcbd057a55",
+      "name": "When Run for Existing File"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((item) => item.json.extension !== '.pdf');"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        0
+      ],
+      "id": "4934e15c-0970-4391-b3db-5e8373753173",
+      "name": "Other Formats Only"
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.extractCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "id": "39683115-fb7d-460c-8cd4-b0b27bc9702d",
+      "name": "Extract Text",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// A real text PDF has plenty of text per page; a scanned one has (almost) none and goes to OCR instead.\nreturn $input.all().filter((item) => String(item.json.text ?? '').trim().length >= 50 * (item.json.numpages || 1));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        -480
+      ],
+      "id": "7a8f6ffe-6720-4dca-bf6e-aeef3c5c8ce8",
+      "name": "PDF Has Text"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((item) => String(item.json.text ?? '').trim().length < 50 * (item.json.numpages || 1));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        -320
+      ],
+      "id": "498013f5-a004-4303-ba71-b6eef1a85a9a",
+      "name": "Scanned PDF Only"
+    },
+    {
+      "parameters": {
+        "command": "={{ $node[\"Skip Duplicates\"].json.ocrCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        912,
+        -320
+      ],
+      "id": "5e128d53-8c7d-43f8-a934-b642d2373b3e",
+      "name": "OCR Scanned PDF",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Splits the document into small passages for \"Ask your documents\" search (the dashboard's Q&A).\nconst doc = $node['Add Summary Path'].json;\nconst SIZE = 1500;        // ~400 tokens: small enough to be a precise search hit\nconst MAX_PASSAGES = 200; // shortcut: only the first ~300k characters are searchable; raise for huge documents\nconst passages = [];\nlet rest = doc.text;\nwhile (rest.length && passages.length < MAX_PASSAGES) {\n  let cut = rest.length <= SIZE ? rest.length : Math.max(rest.lastIndexOf('\\n', SIZE), rest.lastIndexOf('. ', SIZE) + 1);\n  if (cut < SIZE / 2) cut = Math.min(SIZE, rest.length);\n  const passage = rest.slice(0, cut).trim();\n  if (passage) passages.push(passage);\n  rest = rest.slice(cut);\n}\nreturn [{ json: { model: doc.embedModel, input: passages } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3376,
+        -192
+      ],
+      "id": "73a899cb-5d64-4f85-9b65-724c71645297",
+      "name": "Prepare Search Index",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare Input').first().json.ollamaUrl }}/api/embed",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ model: $json.model, input: $json.input }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3600,
+        -192
+      ],
+      "id": "4ec2bbe5-9610-47ba-8d1d-70d97698d10b",
+      "name": "Embed Passages",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// One JSON file per document in index\\: what the dashboard lists and searches.\nconst doc = $node['Add Summary Path'].json;\nconst passages = $node['Prepare Search Index'].json.input;\nconst vectors = Array.isArray($json.embeddings) ? $json.embeddings : null;\nconst round = (v) => v.map((x) => Math.round(x * 10000) / 10000); // keeps the file ~3x smaller, search is unaffected\n\nconst entry = {\n  id: doc.finalFilename,\n  title: doc.title,\n  tldr: doc.tldr,\n  category: doc.category,\n  language: doc.language,\n  tags: doc.tags,\n  summary: doc.summaryPoints,\n  keyFacts: doc.keyFacts,\n  summarySource: doc.summarySource,\n  originalFilename: doc.originalFilename,\n  finalFilename: doc.finalFilename,\n  processedPath: doc.processedPath,\n  summaryFile: doc.summaryFile,\n  timestamp: doc.timestamp,\n  embedModel: vectors ? doc.embedModel : null,\n  searchError: vectors ? null : String($json.error?.message ?? $json.error ?? 'no embeddings returned').slice(0, 300),\n  passages: passages.map((text, i) => ({ text, vector: vectors?.[i] ? round(vectors[i]) : null }))\n};\nconst indexFile = doc.indexDir + doc.sep + doc.finalFilename.replace(/\\.[^.]+$/, '') + '.json';\nreturn [{ json: { ...entry, indexFile } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3824,
+        -192
+      ],
+      "id": "38e9f50e-1007-4486-8e21-c381f3fdaa12",
+      "name": "Build Index Entry",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "toJson",
+        "mode": "each",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        4048,
+        -192
+      ],
+      "id": "10a8ca89-617f-438d-95ba-69fe79a13d99",
+      "name": "Convert Index to File",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $node[\"Build Index Entry\"].json.indexFile }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        4272,
+        -192
+      ],
+      "id": "e42090ac-2886-490b-95e6-a430950591f9",
+      "name": "Write Index File",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hides personal data in the fields sent to Google Sheets (the only data that leaves this computer).\nconst settings = $node['Prepare Input'].json;\nconst PATTERNS = [\n  // email; the lookahead keeps a file extension after it (\"me@x.com.pdf\" -> \"[email].pdf\")\n  [/[\\w.+-]+@[\\w-]+(?:\\.(?!(?:pdf|docx|pptx|xlsx|txt|md|csv|html?|eml|png|jpe?g|bmp|tiff?)\\b)[a-z]{2,})+/gi, '[email]'],\n  [/\\b[A-Z]{5}\\d{4}[A-Z]\\b/g, '[PAN]'],                  // Indian PAN\n  [/\\b\\d{3}-\\d{2}-\\d{4}\\b/g, '[SSN]'],                    // US SSN\n  [/\\b(?:\\d[ -]?){12,18}\\d\\b/g, '[number]'],              // card, Aadhaar, bank account numbers (13-19 digits)\n  [/\\b\\d{4}[ -]\\d{4}[ -]\\d{4}\\b/g, '[number]'],           // Aadhaar written as 1234 5678 9012\n  [/(?:\\+\\d{1,3}[ -]?)?\\b\\d{5}[ -]?\\d{5}\\b/g, '[phone]'], // 10-digit mobile numbers\n  [/(?:\\+\\d{1,3}[ -]?)?\\(?\\b\\d{3}\\)?[ -]\\d{3}[ -]\\d{4}\\b/g, '[phone]']\n];\nconst mask = (value) => PATTERNS.reduce((text, [re, label]) => text.replace(re, label), String(value ?? ''));\nif (!settings.maskPersonalData) return $input.all();\nreturn $input.all().map((item) => ({\n  json: {\n    ...item.json,\n    original_filename: mask(item.json.original_filename),\n    final_filename: mask(item.json.final_filename),\n    tags: mask(item.json.tags),\n    summary_file: mask(item.json.summary_file),\n    error_message: mask(item.json.error_message)\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4720,
+        -400
+      ],
+      "id": "fd39d4e3-3c4e-4859-bb0a-e01fe07ca4c5",
+      "name": "Mask Personal Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "const settings = $node['Prepare Input'].json;\nconst meta = settings;\nif (!settings.desktopNotifications) return [];\nconst row = $json;\nconst ok = row.status === 'success';\nconst title = ok ? 'Document summarized' : 'Document failed';\nconst message = ok\n  ? row.original_filename + ' → ' + (row.tags || '')\n  : row.original_filename + ': ' + String(row.error_message || '').slice(0, 150);\n// Runs scripts/docuflow.js; arguments go as base64 JSON so any file name passes safely through cmd.exe and sh.\nconst command = (name, args) => 'node \"' + meta.scriptPath + '\" ' + name + ' ' + Buffer.from(JSON.stringify(args)).toString('base64');\nreturn [{ json: { notifyCommand: command('notify', { title, message }) } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4720,
+        16
+      ],
+      "id": "b84b1cce-4a6b-438f-a744-36149646510e",
+      "name": "Build Notification",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.notifyCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        4944,
+        16
+      ],
+      "id": "0b5b0a93-365c-44a8-a822-814d5e2fef01",
+      "name": "Show Notification",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Watch Inbox": {
+      "main": [
+        [
+          {
+            "node": "Wait for File Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for File Copy": {
+      "main": [
+        [
+          {
+            "node": "Prepare Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Run for Existing File": {
+      "main": [
+        [
+          {
+            "node": "Prepare Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Existing Files": {
+      "main": [
+        [
+          {
+            "node": "List Inbox Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Inbox Files": {
+      "main": [
+        [
+          {
+            "node": "One Item per File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Item per File": {
+      "main": [
+        [
+          {
+            "node": "Run Pipeline for Each File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Input": {
+      "main": [
+        [
+          {
+            "node": "Check for Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check for Duplicate": {
+      "main": [
+        [
+          {
+            "node": "Skip Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Duplicates": {
+      "main": [
+        [
+          {
+            "node": "PDF Files Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Other Formats Only",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Files Only": {
+      "main": [
+        [
+          {
+            "node": "Read PDF from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "PDF Has Text",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Scanned PDF Only",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Has Text": {
+      "main": [
+        [
+          {
+            "node": "Normalize Extracted Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scanned PDF Only": {
+      "main": [
+        [
+          {
+            "node": "OCR Scanned PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR Scanned PDF": {
+      "main": [
+        [
+          {
+            "node": "Normalize Extracted Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Other Formats Only": {
+      "main": [
+        [
+          {
+            "node": "Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Normalize Extracted Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Extracted Text": {
+      "main": [
+        [
+          {
+            "node": "Short Document Only",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Long Document",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Short Document Only": {
+      "main": [
+        [
+          {
+            "node": "Summarize with Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Long Document": {
+      "main": [
+        [
+          {
+            "node": "Summarize Each Part",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Each Part": {
+      "main": [
+        [
+          {
+            "node": "Merge Part Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Part Notes": {
+      "main": [
+        [
+          {
+            "node": "Summarize with Ollama",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize with Ollama": {
+      "main": [
+        [
+          {
+            "node": "Parse Ollama Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Ollama Response": {
+      "main": [
+        [
+          {
+            "node": "Move to Processed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move to Processed": {
+      "main": [
+        [
+          {
+            "node": "Add Summary Path",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Summary Path": {
+      "main": [
+        [
+          {
+            "node": "Create Markdown File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Markdown File": {
+      "main": [
+        [
+          {
+            "node": "Write Summary to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Summary to Disk": {
+      "main": [
+        [
+          {
+            "node": "Prepare Search Index",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Search Index": {
+      "main": [
+        [
+          {
+            "node": "Embed Passages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Passages": {
+      "main": [
+        [
+          {
+            "node": "Build Index Entry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Index Entry": {
+      "main": [
+        [
+          {
+            "node": "Convert Index to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Index to File": {
+      "main": [
+        [
+          {
+            "node": "Write Index File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Index File": {
+      "main": [
+        [
+          {
+            "node": "Prepare Success Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Success Log": {
+      "main": [
+        [
+          {
+            "node": "Mask Personal Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Convert Log Line",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Failure": {
+      "main": [
+        [
+          {
+            "node": "Move Source to Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move Source to Failed": {
+      "main": [
+        [
+          {
+            "node": "Prepare Failure Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Failure Log": {
+      "main": [
+        [
+          {
+            "node": "Mask Personal Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Convert Log Line",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mask Personal Data": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Log Line": {
+      "main": [
+        [
+          {
+            "node": "Append to Local Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Notification": {
+      "main": [
+        [
+          {
+            "node": "Show Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "errorWorkflow": "docuflowErrorWf1"
+  },
+  "versionId": "",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": ""
+  },
+  "nodeGroups": [],
+  "id": "",
+  "tags": []
+}

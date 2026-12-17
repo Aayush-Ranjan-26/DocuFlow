@@ -1,0 +1,13 @@
+{
+  "name": "docuflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local document summarizer and organizer built with n8n and Ollama",
+  "scripts": {
+    "configure": "node scripts/configure.js",
+    "dashboard": "node dashboard/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

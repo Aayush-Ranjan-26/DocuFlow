@@ -1,0 +1,15 @@
+# Your documents and generated files (Docker data folder, configured workflow copies, evaluation reports)
+data/
+configured/
+eval/results/
+
+# Local backups and environment
+*.bak
+.env
+node_modules/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

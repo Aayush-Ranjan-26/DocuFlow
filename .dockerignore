@@ -1,0 +1,6 @@
+data
+configured
+eval/results
+tests
+node_modules
+*.bak

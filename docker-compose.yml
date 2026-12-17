@@ -1,0 +1,75 @@
+# Runs everything with one command:  docker compose up -d
+# Then drop files into ./data/inbox, open n8n at http://localhost:5678 and the dashboard at http://localhost:3000.
+# The first start downloads the AI models (about 5 GB), so it takes a while.
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # NVIDIA GPU (much faster). Needs the NVIDIA Container Toolkit; remove the # to enable:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Downloads the models once, then exits.
+  ollama-pull:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${DOCUFLOW_MODEL:-llama3.1:8b} && ollama pull nomic-embed-text"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  n8n:
+    build: .
+    image: docuflow
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      DOCUFLOW_DIR: /data
+      OLLAMA_URL: http://ollama:11434
+      DOCUFLOW_MODEL: ${DOCUFLOW_MODEL:-llama3.1:8b}
+      NODES_EXCLUDE: "[]"                       # n8n 2.x hides "Execute Command" and "Local File Trigger" by default
+      N8N_RESTRICT_FILE_ACCESS_TO: /data
+      N8N_CONCURRENCY_PRODUCTION_LIMIT: "1"     # one document at a time
+      GENERIC_TIMEZONE: ${TZ:-Asia/Kolkata}
+      TZ: ${TZ:-Asia/Kolkata}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    volumes:
+      - ./data:/data
+      - n8n-data:/home/node/.n8n
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  dashboard:
+    image: docuflow
+    command: ["node", "dashboard/server.js"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      DOCUFLOW_DIR: /data
+      OLLAMA_URL: http://ollama:11434
+      DOCUFLOW_MODEL: ${DOCUFLOW_MODEL:-llama3.1:8b}
+      HOST: 0.0.0.0                             # inside the container; the port above is still only open to this computer
+    volumes:
+      - ./data:/data
+    depends_on:
+      - n8n
+    restart: unless-stopped
+
+volumes:
+  ollama-models:
+  n8n-data:

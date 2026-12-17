@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocuFlow</title>
+<style>
+  :root {
+    --paper: #ECEFEA;
+    --sheet: #F8F9F6;
+    --ink: #1E2A2F;
+    --muted: #5B686B;
+    --rule: #C9CFC8;
+    --manila: #E2C46A;
+    --manila-dark: #6B5512;
+    --ok: #1E7B4F;
+    --bad: #C2412D;
+    --label: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --ui: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--ui); }
+  a { color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--manila); outline-offset: 2px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 64px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+  h1 { font: 600 26px/1.1 var(--label); margin: 0; letter-spacing: 0.01em; }
+  #overview { color: var(--muted); margin: 0; }
+
+  /* The question box is the main way in */
+  .ask { margin: 28px 0 32px; }
+  .ask label { display: block; font: 600 34px/1.15 var(--label); margin-bottom: 14px; }
+  .ask-row { display: flex; gap: 10px; }
+  .ask input { flex: 1; min-width: 0; font: 18px var(--ui); padding: 14px 16px; border: 2px solid var(--ink); border-radius: 3px; background: var(--sheet); color: var(--ink); }
+  button { font: 600 15px var(--ui); padding: 0 20px; min-height: 44px; border-radius: 3px; border: 2px solid var(--ink); background: var(--ink); color: var(--sheet); cursor: pointer; }
+  button.secondary { background: transparent; color: var(--ink); }
+  button:disabled { opacity: 0.55; cursor: progress; }
+  #answer { margin-top: 18px; }
+  #answer:empty { display: none; }
+  .answer-text { background: var(--sheet); border-left: 4px solid var(--ink); padding: 14px 18px; white-space: pre-wrap; max-width: 80ch; margin: 0; }
+  .sources { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; max-width: 80ch; }
+  .sources li { color: var(--muted); font-size: 14px; }
+  .sources b { color: var(--ink); font-family: var(--label); font-weight: 600; }
+
+  /* Activity: how many documents per day, and what they cost */
+  .activity { margin: 0 0 28px; }
+  .activity h2 { font: 600 20px/1.2 var(--label); margin: 0 0 4px; }
+  #activity-summary { margin: 0 0 10px; color: var(--muted); max-width: 80ch; }
+  .chart-wrap { position: relative; max-width: 760px; }
+  .chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart-wrap text { font: 12px var(--ui); fill: var(--muted); }
+  .chart-wrap .grid { stroke: var(--rule); stroke-width: 1; }
+  .chart-wrap .day:hover rect, .chart-wrap .day:focus rect { opacity: 0.8; }
+  .chart-wrap .day:focus { outline: none; }
+  .chart-wrap .day:focus-visible .hit { stroke: var(--ink); stroke-width: 2; }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin: 6px 0 0; padding: 0; list-style: none; }
+  .legend svg { vertical-align: -2px; margin-right: 5px; }
+  #tooltip { position: absolute; pointer-events: none; background: var(--ink); color: var(--sheet); font-size: 13px; padding: 6px 10px; border-radius: 3px; white-space: nowrap; transform: translate(-50%, -100%); }
+  #tooltip[hidden] { display: none; }
+  #tooltip b { font-size: 14px; }
+  .activity details { margin-top: 8px; font-size: 14px; }
+  .activity table { border-collapse: collapse; margin-top: 6px; }
+  .activity th, .activity td { text-align: right; padding: 2px 12px 2px 0; }
+  .activity th:first-child, .activity td:first-child { text-align: left; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 14px 0; border-top: 2px solid var(--ink); }
+  .filters label { display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+  .filters input, .filters select { font: 15px var(--ui); padding: 8px 10px; min-height: 40px; border: 1px solid var(--rule); border-radius: 3px; background: var(--sheet); color: var(--ink); }
+  .filters input { width: 260px; max-width: 100%; }
+
+  .desk { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 900px) { .desk { grid-template-columns: 1fr; } .ask label { font-size: 27px; } }
+
+  /* Each document is a file folder: manila tab with its category, then the label */
+  #list { list-style: none; margin: 0; padding: 0; }
+  .doc { margin-top: 14px; }
+  .doc button { all: unset; display: block; width: 100%; box-sizing: border-box; cursor: pointer; }
+  .tab { display: inline-block; background: var(--manila); color: var(--manila-dark); font-size: 12.5px; font-weight: 600; padding: 2px 12px 1px; border-radius: 6px 6px 0 0; }
+  .tab.none { background: var(--rule); color: var(--muted); }
+  .label { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 0 3px 3px 3px; padding: 10px 14px; }
+  .doc button:hover .label, .doc.selected .label { border-color: var(--ink); }
+  .doc.selected .label { box-shadow: inset 4px 0 0 var(--ink); }
+  .doc button:focus-visible .label { outline: 3px solid var(--manila); outline-offset: 2px; }
+  .title { font: 600 17px/1.3 var(--label); overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; grid-column: 1; }
+  .stamp { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 13px; font-weight: 700; padding: 1px 8px; border: 2px solid currentColor; border-radius: 3px; transform: rotate(-3deg); }
+  .stamp.success { color: var(--ok); }
+  .stamp.failed { color: var(--bad); }
+  .stamp.review { color: var(--manila-dark); }
+
+  #detail { position: sticky; top: 16px; background: var(--sheet); border: 1px solid var(--rule); border-top: 6px solid var(--manila); padding: 20px 22px; }
+  #detail h2 { font: 600 23px/1.25 var(--label); margin: 0 0 6px; overflow-wrap: anywhere; }
+  #detail h3 { font: 600 15px var(--ui); margin: 18px 0 6px; }
+  #detail ul { margin: 0; padding-left: 20px; }
+  #detail li { margin: 3px 0; max-width: 70ch; }
+  .tldr { font: italic 17px/1.5 var(--label); margin: 8px 0 0; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .links a { font-weight: 600; }
+  .note { color: var(--muted); font-size: 14px; }
+  .error { color: var(--bad); }
+  .empty { padding: 28px 0; color: var(--muted); max-width: 60ch; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>DocuFlow</h1>
+    <p id="overview" aria-live="polite">Loading documents…</p>
+  </header>
+  <p id="crashes" class="error" hidden></p>
+
+  <form class="ask" id="ask-form">
+    <label for="question">Ask your documents</label>
+    <div class="ask-row">
+      <input id="question" name="question" autocomplete="off" placeholder="When is the rent due on the office lease?" required>
+      <button id="ask-button">Ask</button>
+    </div>
+    <div id="answer" aria-live="polite"></div>
+  </form>
+
+  <section class="activity" aria-labelledby="activity-title">
+    <h2 id="activity-title">Last 14 days</h2>
+    <p id="activity-summary"></p>
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 760 150" role="img" aria-labelledby="activity-title activity-summary"></svg>
+      <div id="tooltip" hidden></div>
+    </div>
+    <ul class="legend" aria-hidden="true">
+      <li><svg width="12" height="12"><rect width="12" height="12" rx="2" fill="var(--ok)"/></svg>Processed</li>
+      <li><svg width="12" height="12"><rect width="12" height="12" rx="2" fill="url(#hatch-legend)"/><defs><pattern id="hatch-legend" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="var(--bad)"/><rect width="1.4" height="4" fill="var(--sheet)" opacity="0.55"/></pattern></defs></svg>Failed</li>
+    </ul>
+    <details><summary>Show as table</summary><table id="activity-table"></table></details>
+  </section>
+
+  <div class="filters" role="search">
+    <label>Search
+      <input id="filter-text" type="search" placeholder="Title, file name or tag">
+    </label>
+    <label>Category
+      <select id="filter-category"><option value="">All categories</option></select>
+    </label>
+    <label>Status
+      <select id="filter-status">
+        <option value="">All</option>
+        <option value="success">Processed</option>
+        <option value="review">Needs review</option>
+        <option value="failed">Failed</option>
+      </select>
+    </label>
+    <button class="secondary" id="refresh" type="button">Refresh</button>
+  </div>
+
+  <div class="desk">
+    <ul id="list" aria-label="Documents"></ul>
+    <aside id="detail" aria-live="polite"><p class="note">Select a document to see its summary.</p></aside>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let documents = [];
+let selectedIndex = null;
+
+// Small helper to build elements safely (all text goes in as text, never as HTML).
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null && c !== false) node.append(c);
+  return node;
+}
+const fileLink = (filePath, text) => el('a', { href: '/files?path=' + encodeURIComponent(filePath), target: '_blank', rel: 'noopener' }, text);
+const kind = (d) => d.status === 'failed' ? 'failed' : d.summary_source && d.summary_source !== 'ai' ? 'review' : 'success';
+const STAMP = { success: 'Processed', review: 'Needs review', failed: 'Failed' };
+
+async function api(url, body) {
+  const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Request failed.');
+  return data;
+}
+
+async function load() {
+  try {
+    const data = await api('/api/documents');
+    documents = data.documents;
+    const counts = { success: 0, review: 0, failed: 0 };
+    documents.forEach((d) => counts[kind(d)]++);
+    $('overview').textContent = documents.length
+      ? `${counts.success + counts.review} processed, ${counts.review} needing review, ${counts.failed} failed. Folder: ${data.baseDir}`
+      : `No documents yet. Folder: ${data.baseDir}`;
+    const crash = data.crashes[0];
+    $('crashes').hidden = !crash;
+    if (crash) {
+      $('crashes').textContent = `The workflow crashed ${data.crashes.length === 1 ? 'once' : data.crashes.length + ' times'}. ` +
+        `Latest: ${new Date(crash.timestamp).toLocaleString()} in "${crash.node}": ${crash.message}. Full list in logs\\errors.log.`;
+    }
+    const categories = [...new Set(documents.map((d) => d.details?.category).filter(Boolean))].sort();
+    const select = $('filter-category'), current = select.value;
+    select.replaceChildren(el('option', { value: '' }, 'All categories'), ...categories.map((c) => el('option', { value: c }, c)));
+    select.value = categories.includes(current) ? current : '';
+    render();
+    renderActivity();
+  } catch (err) {
+    $('overview').textContent = 'Could not load documents: ' + err.message;
+  }
+}
+
+function render() {
+  const text = $('filter-text').value.trim().toLowerCase();
+  const category = $('filter-category').value;
+  const status = $('filter-status').value;
+  const shown = documents.map((d, i) => [d, i]).filter(([d]) =>
+    (!status || kind(d) === status) &&
+    (!category || d.details?.category === category) &&
+    (!text || [d.details?.title, d.original_filename, d.final_filename, d.tags, d.details?.category].join(' ').toLowerCase().includes(text)));
+
+  if (!shown.length) {
+    $('list').replaceChildren(el('li', { class: 'empty' }, documents.length
+      ? 'No documents match these filters. Clear the search or pick another category.'
+      : 'Drop a PDF, Word, PowerPoint, Excel, email, web page or image into the inbox folder. It appears here once it has been summarized.'));
+    return;
+  }
+  $('list').replaceChildren(...shown.map(([d, i]) => {
+    const k = kind(d);
+    const when = d.timestamp ? new Date(d.timestamp).toLocaleString() : '';
+    return el('li', { class: 'doc' + (i === selectedIndex ? ' selected' : '') },
+      el('button', { type: 'button', 'aria-pressed': String(i === selectedIndex), onclick: () => select(i) },
+        el('span', { class: 'tab' + (d.details?.category ? '' : ' none') }, d.details?.category || (k === 'failed' ? 'Not filed' : 'Uncategorized')),
+        el('span', { class: 'label' },
+          el('span', { class: 'title' }, d.details?.title || d.original_filename),
+          el('span', { class: 'stamp ' + k }, STAMP[k]),
+          el('span', { class: 'meta' }, [d.original_filename, when, d.tags].filter(Boolean).join('  |  ')))));
+  }));
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
+  }
+  node.append(...children);
+  return node;
+}
+
+function renderActivity() {
+  const DAYS = 14;
+  const dayKey = (d) => d.toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
+  const days = Array.from({ length: DAYS }, (_, i) => {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (DAYS - 1 - i));
+    return { key: dayKey(d), label: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), ok: 0, failed: 0 };
+  });
+  const byKey = Object.fromEntries(days.map((d) => [d.key, d]));
+  const recent = documents.filter((d) => d.timestamp && byKey[dayKey(new Date(d.timestamp))]);
+  recent.forEach((d) => byKey[dayKey(new Date(d.timestamp))][d.status === 'failed' ? 'failed' : 'ok']++);
+
+  // Summary numbers (older log rows have no metrics, so averages use only rows that do)
+  const avg = (values) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  const num = (v) => (v === '' || v == null ? null : Number(v));
+  const times = recent.filter((d) => d.status !== 'failed').map((d) => num(d.duration_seconds)).filter((v) => v != null);
+  const tokens = recent.map((d) => num(d.prompt_tokens) + num(d.output_tokens)).filter((v) => v > 0);
+  const failed = recent.filter((d) => d.status === 'failed').length;
+  const parts = [`${recent.length} document${recent.length === 1 ? '' : 's'}`];
+  if (recent.length) parts.push(`${failed} failed (${Math.round((failed / recent.length) * 100)}%)`);
+  if (times.length) parts.push(`${avg(times).toFixed(1)} s per document on average`);
+  if (tokens.length) parts.push(`${Math.round(avg(tokens)).toLocaleString()} tokens per document`);
+  $('activity-summary').textContent = parts.join(', ') + '.';
+
+  // Stacked bars: processed at the bottom, failed (hatched) on top, 2px gap between them
+  const W = 760, H = 150, left = 28, bottom = 22, top = 8;
+  const max = Math.max(1, ...days.map((d) => d.ok + d.failed));
+  const step = (W - left) / DAYS, barW = Math.min(28, step - 8);
+  const y = (v) => H - bottom - (v / max) * (H - bottom - top);
+  const chart = $('chart');
+  chart.replaceChildren(
+    svg('defs', {}, svg('pattern', { id: 'hatch', width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' },
+      svg('rect', { width: 4, height: 4, fill: 'var(--bad)' }), svg('rect', { width: 1.4, height: 4, fill: 'var(--sheet)', opacity: 0.55 }))),
+    svg('line', { class: 'grid', x1: left, x2: W, y1: y(0), y2: y(0) }),
+    svg('line', { class: 'grid', x1: left, x2: W, y1: y(max), y2: y(max), 'stroke-dasharray': '2 4' }),
+    svg('text', { x: left - 6, y: y(max) + 4, 'text-anchor': 'end' }, String(max)),
+    svg('text', { x: left - 6, y: y(0) + 4, 'text-anchor': 'end' }, '0'));
+  const tip = $('tooltip');
+  days.forEach((d, i) => {
+    const x = left + i * step + (step - barW) / 2;
+    const show = () => {
+      tip.replaceChildren(el('b', {}, `${d.ok} processed, ${d.failed} failed`), el('br'), d.label);
+      tip.style.left = ((x + barW / 2) / W) * 100 + '%';
+      tip.style.top = (y(d.ok + d.failed) / H) * chart.getBoundingClientRect().height - 6 + 'px';
+      tip.hidden = false;
+    };
+    const hide = () => { tip.hidden = true; };
+    const g = svg('g', { class: 'day', tabindex: 0, 'aria-label': `${d.label}: ${d.ok} processed, ${d.failed} failed`, onpointerenter: show, onpointerleave: hide, onfocus: show, onblur: hide },
+      svg('rect', { class: 'hit', x: left + i * step, y: top, width: step, height: H - bottom - top, fill: 'transparent' }));
+    if (d.ok) g.append(svg('rect', { x, y: y(d.ok), width: barW, height: y(0) - y(d.ok), rx: 2, fill: 'var(--ok)' }));
+    if (d.failed) {
+      const gap = d.ok ? 2 : 0;
+      g.append(svg('rect', { x, y: y(d.ok + d.failed), width: barW, height: Math.max(1, y(d.ok) - y(d.ok + d.failed) - gap), rx: 2, fill: 'url(#hatch)' }));
+    }
+    if (i % 3 === 1 || i === DAYS - 1) g.append(svg('text', { x: x + barW / 2, y: H - 6, 'text-anchor': 'middle' }, d.label));
+    chart.append(g);
+  });
+
+  $('activity-table').replaceChildren(
+    el('tr', {}, el('th', {}, 'Day'), el('th', {}, 'Processed'), el('th', {}, 'Failed')),
+    ...days.filter((d) => d.ok || d.failed).map((d) => el('tr', {}, el('td', {}, d.label), el('td', {}, String(d.ok)), el('td', {}, String(d.failed)))));
+}
+
+function select(i) {
+  selectedIndex = i;
+  render();
+  const d = documents[i], x = d.details, k = kind(d);
+  const parts = [el('h2', {}, x?.title || d.original_filename)];
+  if (x?.tldr) parts.push(el('p', { class: 'tldr' }, x.tldr));
+  if (k === 'failed') {
+    parts.push(el('p', { class: 'error' }, d.error_message || 'Processing failed.'));
+    if (d.canRetry) {
+      const status = el('p', { class: 'note', 'aria-live': 'polite' });
+      const button = el('button', { type: 'button', onclick: async () => {
+        button.disabled = true;
+        try {
+          await api('/api/retry', { file: d.final_filename });
+          status.textContent = 'Moved back to the inbox. It will be processed again in a few seconds if the workflow is active.';
+          setTimeout(load, 1500);
+        } catch (err) { status.textContent = err.message; button.disabled = false; }
+      } }, 'Retry this file');
+      parts.push(el('div', { class: 'links' }, button), status);
+    } else parts.push(el('p', { class: 'note' }, 'This file is no longer in the failed folder, so it cannot be retried from here.'));
+  }
+  if (k === 'review') parts.push(el('p', { class: 'note' }, 'The model did not return a full answer, so some points were filled in from the document text. Check the summary before relying on it.'));
+  if (x?.summary?.length) parts.push(el('h3', {}, 'Summary'), el('ul', {}, x.summary.map((s) => el('li', {}, s))));
+  if (x?.keyFacts?.length) {
+    parts.push(el('h3', {}, 'Key facts'), el('dl', { class: 'facts' }, x.keyFacts.flatMap((f) => {
+      const at = f.indexOf(':');
+      return at > 0 ? [el('dt', {}, f.slice(0, at)), el('dd', {}, f.slice(at + 1).trim())] : [el('dt', {}, '•'), el('dd', {}, f)];
+    })));
+  }
+  if (d.tags) parts.push(el('h3', {}, 'Tags'), el('p', {}, d.tags));
+  const facts = [x?.language && 'Language: ' + x.language, d.final_filename && 'Saved as: ' + d.final_filename];
+  if (x && !x.searchable) facts.push('Not searchable by questions' + (x.searchError ? ' (' + x.searchError + ')' : ''));
+  parts.push(el('p', { class: 'note' }, facts.filter(Boolean).join('. ')));
+  const links = [];
+  if (d.summary_file) links.push(fileLink(d.summary_file, 'Open summary'));
+  if (x?.processedPath) links.push(fileLink(x.processedPath, 'Open original'));
+  if (links.length) parts.push(el('div', { class: 'links' }, links));
+  $('detail').replaceChildren(...parts);
+}
+
+$('ask-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const question = $('question').value.trim();
+  if (!question) return;
+  const button = $('ask-button');
+  button.disabled = true;
+  button.textContent = 'Searching…';
+  $('answer').replaceChildren(el('p', { class: 'note' }, 'Reading the most relevant passages and writing an answer. This can take a minute.'));
+  try {
+    const { answer, sources } = await api('/api/ask', { question });
+    $('answer').replaceChildren(
+      el('p', { class: 'answer-text' }, answer),
+      sources.length ? el('ol', { class: 'sources', 'aria-label': 'Sources' }, sources.map((s) =>
+        el('li', {}, '[' + s.number + '] ', el('b', {}, s.title), ' ', s.processedPath ? fileLink(s.processedPath, s.file) : s.file, ': “' + s.excerpt.slice(0, 160) + '…”'))) : '');
+  } catch (err) {
+    $('answer').replaceChildren(el('p', { class: 'error' }, err.message));
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Ask';
+  }
+});
+['filter-text', 'filter-category', 'filter-status'].forEach((id) => $(id).addEventListener('input', render));
+$('refresh').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>

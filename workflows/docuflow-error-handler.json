@@ -1,0 +1,151 @@
+{
+  "name": "DocuFlow - Error Handler",
+  "id": "docuflowErrorWf1",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "de5f5aea-9df3-42de-8d53-fefbed95e545",
+      "name": "When the Main Workflow Crashes"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Settings: use the same folders as \"Prepare Input\" in the main workflow =====\nconst BASE_DIR = 'C:\\\\Users\\\\YOUR_WINDOWS_USERNAME\\\\.n8n-files';\nconst PROJECT_DIR = 'D:\\\\projects\\\\DocuFlow-main';\nconst DESKTOP_NOTIFICATIONS = true;\n// ==================================================================================\n\n// n8n runs this workflow when the main workflow crashes somewhere no error output catches.\nconst execution = $json.execution || {};\nconst message = String(execution.error?.message || 'Unknown error').replace(/\\s+/g, ' ').slice(0, 500);\nconst node = execution.lastNodeExecuted || 'unknown node';\nconst logLine = [new Date().toISOString(), $json.workflow?.name || 'workflow', node, message, execution.url || ''].join(' | ') + '\\r\\n';\n\nconst meta = { scriptPath: [PROJECT_DIR, 'scripts', 'docuflow.js'].join(PROJECT_DIR.includes('\\\\') ? '\\\\' : '/') };\n// Runs scripts/docuflow.js; arguments go as base64 JSON so any file name passes safely through cmd.exe and sh.\nconst command = (name, args) => 'node \"' + meta.scriptPath + '\" ' + name + ' ' + Buffer.from(JSON.stringify(args)).toString('base64');\nreturn [{\n  json: {\n    logLine,\n    logFile: [BASE_DIR, 'logs', 'errors.log'].join(BASE_DIR.includes('\\\\') ? '\\\\' : '/'),\n    notify: DESKTOP_NOTIFICATIONS,\n    notifyCommand: command('notify', { title: 'DocuFlow crashed', message: node + ': ' + message.slice(0, 150) })\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "416dd45c-57ca-43d3-84c1-cb9e82a44bc3",
+      "name": "Format Error"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "logLine",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        -96
+      ],
+      "id": "e37048c6-1243-41cb-9f06-778d54cd2268",
+      "name": "Convert Error Line",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $node[\"Format Error\"].json.logFile }}",
+        "options": {
+          "append": true
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "c8dcb186-fa6b-49c7-b292-07fce9f57c59",
+      "name": "Append to Error Log",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((item) => item.json.notify);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        96
+      ],
+      "id": "53ff1aba-fd43-4f54-92c3-3fdf412408dd",
+      "name": "Notifications On"
+    },
+    {
+      "parameters": {
+        "command": "={{ $json.notifyCommand }}"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        672,
+        96
+      ],
+      "id": "05488ec1-375b-47eb-aebe-b5bda05bff09",
+      "name": "Show Notification",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "When the Main Workflow Crashes": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Convert Error Line",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notifications On",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Error Line": {
+      "main": [
+        [
+          {
+            "node": "Append to Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notifications On": {
+      "main": [
+        [
+          {
+            "node": "Show Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
