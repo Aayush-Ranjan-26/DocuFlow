@@ -60,10 +60,11 @@
 7. [🛠️ Installation (without Docker)](#️-installation-without-docker)
 8. [🔑 Configuration](#-configuration)
 9. [🧪 How to Use](#-how-to-use)
-10. [🛡️ Error Handling & Design Decisions](#️-error-handling--design-decisions)
-11. [⚖️ Trade-offs](#️-trade-offs)
-12. [⚠️ Known Limitations](#️-known-limitations)
-13. [📄 License](#-license)
+10. [✅ Tests](#-tests)
+11. [🛡️ Error Handling & Design Decisions](#️-error-handling--design-decisions)
+12. [⚖️ Trade-offs](#️-trade-offs)
+13. [⚠️ Known Limitations](#️-known-limitations)
+14. [📄 License](#-license)
 
 ---
 
@@ -127,7 +128,7 @@ DocuFlow\
 ├── workflows\
 │   ├── docuflow.json                  ← the main n8n workflow
 │   └── docuflow-error-handler.json    ← error workflow: logs crashes
-├── package.json            ← npm scripts: configure, dashboard (no dependencies)
+├── package.json            ← npm scripts: test, test:e2e, configure, dashboard (no dependencies)
 ├── scripts\
 │   ├── docuflow.js         ← file moves, duplicate check, text extraction, OCR, notifications (any OS)
 │   ├── configure.js        ← fills your folders into the workflows (npm run configure)
@@ -138,6 +139,7 @@ DocuFlow\
 ├── dashboard\
 │   ├── server.js           ← local web server (Node.js, no packages)
 │   └── index.html          ← the dashboard page
+├── tests\                  ← offline and end-to-end tests (see Tests)
 ├── docs\images\          ← screenshots and demo GIF
 └── LICENSE                 ← MIT
 ```
@@ -290,6 +292,22 @@ Dashboard settings are environment variables: `DOCUFLOW_DIR`, `OLLAMA_URL`, `DOC
 
 ---
 
+## ✅ Tests
+
+No real model is needed: `tests\fake-ollama.js` answers like Ollama with fixed responses.
+
+Run `npm test` for the fast tests (about a minute) and `npm run test:e2e` for the ones that start n8n (a few minutes).
+
+| Command | What it checks |
+| :--- | :--- |
+| `node tests/test-pipeline.js` | Every Code node and the commands it builds (Windows and macOS/Linux-style paths, `npm run configure`): duplicates, no-overwrite renaming, categories, key facts, long documents, failure path, CSV log, search index, masking, notifications, and that every node reference exists. |
+| `node tests/test-extract.js` | Text extraction for all 10 formats, including OCR of an image and a scanned PDF. |
+| `node tests/test-dashboard.js` | Dashboard listing, crash list, question answering, retry, and security rules (no files outside the data folder, no other websites). |
+| `node tests/e2e-n8n.js` | Imports the workflow into a throwaway n8n profile and runs 13 test files through it (every format, a scan, a duplicate, a broken file and an unsupported one). Needs n8n installed and port 11434 free (stop Ollama first). |
+| `node tests/e2e-watch.js` | Starts n8n for real (ports 5690/5691) and drops files into the inbox: checks the folder watcher, that a failed Ollama call is retried, that metrics are logged, and that a crash reaches the error workflow. Same requirements. |
+
+---
+
 ## 🛡️ Error Handling & Design Decisions
 
 | Problem | How it is handled |
@@ -315,7 +333,7 @@ Dashboard settings are environment variables: `DOCUFLOW_DIR`, `OLLAMA_URL`, `DOC
 
 | Choice | Why | What it costs |
 | :--- | :--- | :--- |
-| **n8n** to run the pipeline | Visual flow that is easy to demo, with retries, error workflows and triggers built in. | Logic is split between nodes and Code nodes. |
+| **n8n** to run the pipeline | Visual flow that is easy to demo, with retries, error workflows and triggers built in. | Logic is split between nodes and Code nodes. `tests/node-runner.js` runs the Code nodes outside n8n so they can still be unit-tested. |
 | **Local 8B model (Ollama)** | Documents never leave the machine, and it costs nothing. | Slower, and weaker than large hosted models. |
 | **CSV log + one JSON file per document**, no database | Opens in Excel, nothing to install, easy to back up and inspect. | Only one writer at a time (the concurrency limit is 1), and every question scans all files. |
 | **Exact cosine search over all passages** | Simple, exact, and no extra service to run. | Slows down beyond a few thousand documents; a vector store (sqlite-vec, Qdrant) would be the next step. |
@@ -335,6 +353,7 @@ Dashboard settings are environment variables: `DOCUFLOW_DIR`, `OLLAMA_URL`, `DOC
 * The dashboard re-reads all index files on every question: fine for thousands of documents, slow for far more.
 * Metrics columns are empty for rows logged before this version (an old log's header is upgraded automatically).
 * The Docker setup has not been tested on every platform; on Apple Silicon Ollama in Docker runs on the CPU only (install Ollama natively for speed and set `OLLAMA_URL`).
+* The OCR test images are drawn with Windows' System.Drawing, so `npm test` skips the OCR checks on macOS / Linux.
 
 ---
 
